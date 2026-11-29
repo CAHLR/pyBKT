@@ -9,17 +9,15 @@
 
 import numpy as np
 
-# correct_emission_predictions is a  num_subparts x T array, where element
-# (i,t) is predicted probability that answer to subpart i at time t+1 is correct
+# Returns T predicted probabilities of a correct answer, one per column of data, and the
+# 2 x T state predictions.
 # parallel is accepted so both builds take the same arguments; this one predicts on one process.
 def run(model, data, parallel = True):
 
     state_predictions = predict_onestep_states(data, model)
-    # multiguess solution, should work
-    correct_emission_predictions = np.expand_dims(model["guesses"], axis = 1) @ np.expand_dims(state_predictions[0,:], axis = 0) + np.expand_dims(1-model["slips"], axis = 1) @ np.expand_dims(state_predictions[1,:], axis = 0)
-    #correct_emission_predictions = model['guesses'] * np.asarray([state_predictions[0,:]]).T + (1 - model['slips']) * np.asarray([state_predictions[1,:]]).T
-    flattened_predictions = np.take_along_axis(correct_emission_predictions, data['gs_classes'][None, :], axis = 0)
-    return (flattened_predictions.ravel(), state_predictions)
+    gs_classes = data['gs_classes']
+    correct_predictions = np.asarray(model["guesses"])[gs_classes] * state_predictions[0] + (1 - np.asarray(model["slips"]))[gs_classes] * state_predictions[1]
+    return (correct_predictions, state_predictions)
 
 def predict_onestep_states(data, model):
     alldata, allresources, starts, lengths, learns, forgets, guesses, slips, prior = \
