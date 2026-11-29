@@ -13,7 +13,6 @@ using namespace Eigen;
 
 using Int64Vector = Map<const Matrix<int64_t, Dynamic, 1>>;
 using DoubleVector = Map<const VectorXd>;
-using RowMajor2Xd = Map<const Matrix<double, 2, Dynamic, RowMajor>, Unaligned, OuterStride<>>;
 
 static Int64Vector int64_vector(PyArrayObject *arr) {
     return {static_cast<const int64_t *>(PyArray_DATA(arr)), PyArray_SIZE(arr)};
@@ -131,42 +130,37 @@ static PyArrayObject *to_array(PyObject *obj, int minimum_type) {
 }
 
 static PyObject *run(PyObject * /* module */, PyObject *args) {
+    // data, model and parallel
     long parallel = 0;
-    if (PyTuple_GET_SIZE(args) != 4 || !parse_int(PyTuple_GET_ITEM(args, 3), parallel)) {
+    if (PyTuple_GET_SIZE(args) != 3 || !parse_int(PyTuple_GET_ITEM(args, 2), parallel)) {
         set_value_error("Error parsing arguments.");
         return nullptr;
     }
     PyObject *data_ptr = PyTuple_GET_ITEM(args, 0);
     PyObject *model_ptr = PyTuple_GET_ITEM(args, 1);
-    PyObject *fwd_msgs = PyTuple_GET_ITEM(args, 2);
     const bool is_parallel = parallel != 0;
-
-    OwnedReference<PyArrayObject> forward_messages;
-    forward_messages.pointer = to_array(fwd_msgs, NPY_FLOAT);
 
     OwnedReference<PyArrayObject> alldata, allresources, starts, lengths, learns, forgets, guesses, slips;
     struct Input {
         const char *name;
         PyObject *source;
         OwnedReference<PyArrayObject> *target;
-        bool is_integer;
+        int integer_type; // the width an integer input is converted to, or NPY_NOTYPE for a model array
     };
     const std::array<Input, 8> inputs = {{
-        {"data", data_ptr, &alldata, false},
-        {"resources", data_ptr, &allresources, true},
-        {"starts", data_ptr, &starts, true},
-        {"lengths", data_ptr, &lengths, true},
-        {"learns", model_ptr, &learns, false},
-        {"forgets", model_ptr, &forgets, false},
-        {"guesses", model_ptr, &guesses, false},
-        {"slips", model_ptr, &slips, false},
+        {"data", data_ptr, &alldata, NPY_INT32},
+        {"resources", data_ptr, &allresources, NPY_INT64},
+        {"starts", data_ptr, &starts, NPY_INT64},
+        {"lengths", data_ptr, &lengths, NPY_INT64},
+        {"learns", model_ptr, &learns, NPY_NOTYPE},
+        {"forgets", model_ptr, &forgets, NPY_NOTYPE},
+        {"guesses", model_ptr, &guesses, NPY_NOTYPE},
+        {"slips", model_ptr, &slips, NPY_NOTYPE},
     }};
     for (const Input &input : inputs) {
         PyObject *value = PyDict_GetItemString(input.source, input.name);
-        if (input.is_integer)
-            input.target->pointer = to_integer_array(value, NPY_INT64, input.name);
-        else
-            input.target->pointer = to_array(value, input.target == &alldata ? NPY_INT : NPY_FLOAT);
+        input.target->pointer = input.integer_type == NPY_NOTYPE ? to_array(value, NPY_FLOAT)
+                                                                 : to_integer_array(value, input.integer_type, input.name);
         if (input.target->pointer == nullptr)
             return nullptr;
     }
@@ -195,18 +189,22 @@ static PyObject *run(PyObject * /* module */, PyObject *args) {
     As_blocks.row(2) = forget_values.head(num_resources).transpose();
     As_blocks.row(3) = (1 - forget_values.head(num_resources).array()).matrix().transpose();
 
-    const RowMajor2Xd forward_input(static_cast<const double *>(PyArray_DATA(forward_messages.pointer)), 2,
-                                    PyArray_DIM(forward_messages.pointer, 1), OuterStride<>(PyArray_DIM(forward_messages.pointer, 1)));
-    // The kernel reads the row-major (2, bigT) values in column-major order, as E_step writes them.
-    const Matrix<double, 2, Dynamic, RowMajor> forward_compact = forward_input.leftCols(bigT);
-    Map<const MatrixXd> forward_all(forward_compact.data(), 2, bigT);
+    const DoubleVector guess_values = double_vector(guesses.pointer);
+    const DoubleVector slip_values = double_vector(slips.pointer);
+    Index num_subparts = PyArray_DIM(alldata.pointer, 0);
+    Array2Xd Bn(2, 2 * num_subparts);
+    for (Index n = 0; n < num_subparts; n++) {
+        Bn.col(2 * n) << 1 - guess_values(n), slip_values(n);     // incorrect
+        Bn.col(2 * n + 1) << guess_values(n), 1 - slip_values(n); // correct
+    }
+    Map<const Array<int32_t, Dynamic, Dynamic, RowMajor>> data_values(static_cast<const int32_t *>(PyArray_DATA(alldata.pointer)),
+                                                                     num_subparts, bigT);
 
     std::array<npy_intp, 2> dims = {2, bigT};
     PyObject *all_predictions_arr = PyArray_SimpleNew(2, dims.data(), NPY_DOUBLE);
     if (all_predictions_arr == nullptr)
         return nullptr;
-    // Column-major 2 x bigT in a C-order (2, bigT) array; predict_onestep.run reorders it.
-    Map<MatrixXd> predictions_all(static_cast<double *>(PyArray_DATA(as_array(all_predictions_arr))), 2, bigT);
+    Map<Matrix<double, 2, Dynamic, RowMajor>> predictions_all(static_cast<double *>(PyArray_DATA(as_array(all_predictions_arr))), 2, bigT);
 
     // Not const: GCC 8 rejects const variables in a shared clause, and default(none) needs them listed.
     Int64Vector start_values = int64_vector(starts.pointer);
@@ -214,18 +212,30 @@ static PyObject *run(PyObject * /* module */, PyObject *args) {
     Int64Vector resource_values = int64_vector(allresources.pointer);
 
     #pragma omp parallel for if(is_parallel) default(none) \
-        shared(num_sequences, start_values, length_values, resource_values, forward_all, predictions_all, As, initial_distn)
+        shared(num_sequences, num_subparts, start_values, length_values, resource_values, data_values, predictions_all, As, Bn, initial_distn)
     for (Py_ssize_t sequence_index = 0; sequence_index < num_sequences; sequence_index++) {
         // NOTE: -1 because Matlab indexing starts at 1
         const int64_t sequence_start = start_values(sequence_index) - 1;
         const int64_t T = length_values(sequence_index);
-        const Map<const MatrixXd> forward(forward_all.col(sequence_start).data(), 2, T);
-        Map<MatrixXd> predictions(predictions_all.col(sequence_start).data(), 2, T);
+        auto predictions = predictions_all.middleCols(sequence_start, T);
 
+        // The forward pass of E_step.cpp, statement for statement, including its skip of zero emission
+        // factors. Its product of a transition block and a forward message is the prediction itself.
         predictions.col(0) = initial_distn;
         for (int64_t t = 0; t < T - 1; t++) {
+            Array2d likelihood = Array2d::Ones();
+            for (Index n = 0; n < num_subparts; n++) {
+                const int32_t answer = data_values(n, sequence_start + t);
+                if (answer != 0) {
+                    for (int i = 0; i < 2; i++)
+                        if (Bn(i, 2 * n + (answer == 2)) != 0)
+                            likelihood(i) *= Bn(i, 2 * n + (answer == 2));
+                }
+            }
+            Vector2d alpha = predictions.col(t).array() * likelihood;
+            alpha /= alpha.sum();
             const int64_t resource = resource_values(sequence_start + t);
-            predictions.col(t + 1) = As.block<2, 2>(0, 2 * (resource - 1)) * forward.col(t);
+            predictions.col(t + 1) = As.block<2, 2>(0, 2 * (resource - 1)) * alpha;
         }
     }
 
