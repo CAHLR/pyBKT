@@ -8,12 +8,13 @@
 
 #define NPY_NO_DEPRECATED_API NPY_1_11_API_VERSION
 
+// Python.h comes first: it sets feature test macros that the standard headers read.
+#include <Python.h>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
 #include <Eigen/Core>
-#include <Python.h>
 #include <numpy/ndarrayobject.h>
 
 using namespace Eigen;
