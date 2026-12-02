@@ -11,6 +11,9 @@
 
 using namespace Eigen;
 
+// Below this many answers, a parallel call runs on one thread. The value copies min_parallel_answers in E_step.cpp.
+constexpr Py_ssize_t min_parallel_answers = 5000;
+
 using Int64Vector = Map<const Matrix<int64_t, Dynamic, 1>>;
 using DoubleVector = Map<const VectorXd>;
 
@@ -211,7 +214,7 @@ static PyObject *run(PyObject * /* module */, PyObject *args) {
     Int64Vector length_values = int64_vector(lengths.pointer);
     Int64Vector resource_values = int64_vector(allresources.pointer);
 
-    #pragma omp parallel for if(is_parallel) default(none) \
+    #pragma omp parallel for if(is_parallel && bigT >= min_parallel_answers) default(none) \
         shared(num_sequences, num_subparts, start_values, length_values, resource_values, data_values, predictions_all, As, Bn, initial_distn)
     for (Py_ssize_t sequence_index = 0; sequence_index < num_sequences; sequence_index++) {
         // NOTE: -1 because Matlab indexing starts at 1

@@ -23,6 +23,10 @@
 
 using namespace Eigen;
 
+// Below this many answers, a parallel call runs on one thread. On 2026-11-30 with 12 cores, a 10-iteration fit of
+// 5,000 answers took 1.4 ms on one thread, 0.9 ms with OpenMP on idle cores, and 172 ms with OpenMP on busy cores.
+// From 10,000 answers, OpenMP on idle cores ran in 0.3 of the serial time or less.
+constexpr Index min_parallel_answers = 5000;
 
 using Int64Vector = Map<const Matrix<int64_t, Dynamic, 1>>;
 using DoubleVector = Map<const VectorXd>;
@@ -307,7 +311,7 @@ static PyObject* run(PyObject * /* module */, PyObject * args) {
     double total_loglike = 0;
 
     /* COMPUTATION */
-    #pragma omp parallel if(parallel) default(none) \
+    #pragma omp parallel if(parallel != 0 && bigT >= min_parallel_answers) default(none) \
         shared(num_resources, num_subparts, num_sequences, starts_arr, lengths_arr, alldata_arr, allresources_arr, \
                Bn, As, initial_distn, normalizeLengths, alpha_out, all_trans_softcounts, all_emission_softcounts, \
                all_initial_softcounts, total_loglike)
