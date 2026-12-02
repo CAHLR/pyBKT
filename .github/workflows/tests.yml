@@ -33,10 +33,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       # PYBKT_REQUIRE_CPP makes the install fail instead of silently falling
-      # back to pure Python when the C++ build fails.
+      # back to pure Python when the C++ build fails. Compiler warnings fail
+      # the build only here: setup.py would answer a new compiler's warning by
+      # installing pure Python. setuptools adds CPPFLAGS to C++ compiles and
+      # ignores CFLAGS for them.
       - name: Install pyBKT with the C++ extension
         env:
           PYBKT_REQUIRE_CPP: "1"
+          CPPFLAGS: "-Werror"
         run: |
           python -m pip install .
           python -m pip install -r tests/requirements.txt
@@ -70,7 +74,7 @@ jobs:
           PYBKT_REQUIRE_CPP: "1"
         run: |
           libomp="$(brew --prefix libomp)"
-          export CPPFLAGS="-I$libomp/include" LDFLAGS="-L$libomp/lib"
+          export CPPFLAGS="-Werror -I$libomp/include" LDFLAGS="-L$libomp/lib"
           python -m pip install .
           python -m pip install -r tests/requirements.txt
           python -c "import pyBKT.fit.E_step"
