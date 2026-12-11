@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CAHLR/pyBKT/master/docs/logo/pybkt-logo-horizontal-dark.svg">
+  <img src="https://raw.githubusercontent.com/CAHLR/pyBKT/master/docs/logo/pybkt-logo-horizontal.svg" alt="pyBKT logo" width="320">
+</picture>
+
 # pyBKT
 
 Python implementation of the Bayesian Knowledge Tracing algorithm and variants, estimating student cognitive mastery from problem solving sequences.
