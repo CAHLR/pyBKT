@@ -187,7 +187,6 @@ static double *double_data(PyObject *array) {
 
 static PyObject* run(PyObject * /* module */, PyObject * args) {
     //TODO: check that dicts have the required members.
-    Eigen::initParallel();
 
     // data, model, num_outputs, parallel and fixed
     constexpr Py_ssize_t num_arguments = 5;
