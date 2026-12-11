@@ -5,6 +5,15 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://github.com/CAHLR/pyBKT/actions/workflows/tests.yml"><img src="https://github.com/CAHLR/pyBKT/actions/workflows/tests.yml/badge.svg" alt="Tests status"></a>
+  <a href="https://pypi.org/project/pyBKT/"><img src="https://img.shields.io/pypi/v/pyBKT" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/pyBKT/"><img src="https://img.shields.io/pypi/pyversions/pyBKT" alt="Supported Python versions"></a>
+  <a href="https://github.com/CAHLR/pyBKT/blob/master/LICENSE"><img src="https://img.shields.io/pypi/l/pyBKT" alt="License"></a>
+  <a href="https://doi.org/10.48550/arXiv.2105.00385"><img src="https://img.shields.io/badge/arXiv-2105.00385-b31b1b" alt="arXiv 2105.00385"></a>
+  <a href="https://doi.org/10.3390/psych5030050"><img src="https://img.shields.io/badge/DOI-10.3390%2Fpsych5030050-blue" alt="DOI 10.3390/psych5030050"></a>
+</p>
+
 Python implementation of the Bayesian Knowledge Tracing algorithm and variants, estimating student cognitive mastery from problem solving sequences.
 
 ```
