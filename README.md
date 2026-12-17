@@ -189,6 +189,20 @@ model.fit(data = df, defaults = defaults)
 training_acc = model.evaluate(data = df, metric = 'accuracy')
 ```
 
+## Running pyBKT from a script
+The pure Python version of pyBKT fits in parallel with a pool of worker processes. On Windows and macOS, Python starts each worker by importing your script again, so the script's top-level code, including the fit, runs again in every worker. Put the code that creates and fits models under a main guard:
+
+```python
+from pyBKT.models import Model
+
+if __name__ == "__main__":
+    model = Model(seed = 42, num_fits = 1)
+    model.fit(data_path = 'ct.csv')
+```
+
+Notebooks such as Jupyter and Colab don't need the guard. Passing `parallel = False` to `Model` also stops the repeated fits, but fits serially.
+
+
 ## Model Prediction and Evaluation
 
 Prediction and evaluation behave similarly to scikit-learn. pyBKT offers a variety of features for prediction and evaluation.
